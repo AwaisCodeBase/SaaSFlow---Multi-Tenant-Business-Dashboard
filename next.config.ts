@@ -15,8 +15,6 @@ const nextConfig: NextConfig = {
 
   experimental: {},
 
-  // Typed routes for safer Link href usage
-  typedRoutes: true,
 };
 
 export default nextConfig;

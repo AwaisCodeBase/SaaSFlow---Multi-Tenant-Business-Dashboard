@@ -1,6 +1,9 @@
-// This is your Prisma schema file
-// Prisma v7 — client output is src/generated/prisma
-// Run `npm run db:generate` after any schema change
+// =============================================================================
+// SaaSFlow — Prisma Schema
+// Prisma v7 — no url in datasource (managed by prisma.config.ts)
+// Run: npm run db:generate after any change
+//      npm run db:migrate to apply to DB
+// =============================================================================
 
 generator client {
   provider = "prisma-client"
@@ -11,12 +14,236 @@ datasource db {
   provider = "postgresql"
 }
 
-// Minimal stub model required to generate the client.
-// The full schema is defined in Phase 2.
+// =============================================================================
+// BETTER AUTH — CORE AUTH TABLES
+// These fields and names are required by Better Auth's prisma adapter.
+// Do not rename or remove fields — Better Auth reads them by exact name.
+// =============================================================================
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean
+  image         String?
+  createdAt     DateTime
+  updatedAt     DateTime
+
+  sessions    Session[]
+  accounts    Account[]
+  members     Member[]
+  invitations Invitation[] @relation("invitedBy")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime
+  updatedAt DateTime
+
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Populated when the organization plugin is active
+  activeOrganizationId String?
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime
+  updatedAt             DateTime
+}
+
+model Verification {
+  id         String    @id
+  identifier String
+  value      String    @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime?
+  updatedAt  DateTime?
+}
+
+// =============================================================================
+// BETTER AUTH — ORGANIZATION PLUGIN TABLES
+// These are created and managed by the organization() plugin in auth.ts.
+// Our business models (Customer, Invoice, etc.) reference organizationId
+// which points to this table.
+// =============================================================================
+
 model Organization {
-  id        String   @id @default(cuid())
+  id        String   @id
   name      String
-  slug      String   @unique
+  slug      String?  @unique
+  logo      String?
+  createdAt DateTime
+  metadata  String?
+
+  members     Member[]
+  invitations Invitation[]
+
+  // Business data owned by this organization (all scoped by organizationId)
+  customers     Customer[]
+  subscription  Subscription?
+  invoices      Invoice[]
+  auditLogs     AuditLog[]
+}
+
+model Member {
+  id             String       @id
+  organizationId String
+  userId         String
+  role           String
+  createdAt      DateTime
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Invitation {
+  id             String       @id
+  organizationId String
+  email          String
+  role           String?
+  status         String
+  expiresAt      DateTime
+  inviterId      String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inviter        User         @relation("invitedBy", fields: [inviterId], references: [id], onDelete: Cascade)
+}
+
+// =============================================================================
+// BUSINESS MODELS
+// All business entities have organizationId — row-level multi-tenancy.
+// This is enforced at the application layer in every Server Action.
+// =============================================================================
+
+model Customer {
+  id             String         @id @default(cuid())
+  organizationId String
+  name           String
+  email          String
+  phone          String?
+  company        String?
+  avatarUrl      String?
+  notes          String?        @db.Text
+  status         CustomerStatus @default(ACTIVE)
+  lifetimeValue  Int            @default(0) // in cents
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([organizationId, status])
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+  CHURNED
+}
+
+model Subscription {
+  id             String             @id @default(cuid())
+  organizationId String             @unique // one subscription per org
+  plan           PlanTier           @default(FREE)
+  status         SubscriptionStatus @default(ACTIVE)
+
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  cancelAtPeriodEnd    Boolean  @default(false)
+  trialEndsAt          DateTime?
+
+  // Stripe integration (populated when connected)
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  stripePriceId        String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoices     Invoice[]
+
+  @@index([organizationId])
+}
+
+enum PlanTier {
+  FREE
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  UNPAID
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  organizationId String
+  subscriptionId String
+  amount         Int // stored in cents to avoid floating point
+  currency       String        @default("USD")
+  status         InvoiceStatus @default(DRAFT)
+
+  stripeInvoiceId String?
+  invoiceNumber   String?
+  paidAt          DateTime?
+  dueDate         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription Subscription  @relation(fields: [subscriptionId], references: [id])
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+}
+
+// Audit log: immutable record of every important action.
+// Used for compliance, debugging, and the activity feed.
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  action         String // e.g. "customer.created", "member.invited"
+  resource       String // e.g. "Customer"
+  resourceId     String?
+  metadata       Json?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, createdAt])
 }
