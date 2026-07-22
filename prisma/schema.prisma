@@ -1,0 +1,22 @@
+// This is your Prisma schema file
+// Prisma v7 — client output is src/generated/prisma
+// Run `npm run db:generate` after any schema change
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Minimal stub model required to generate the client.
+// The full schema is defined in Phase 2.
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
