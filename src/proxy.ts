@@ -41,7 +41,7 @@ function getSessionCookie(request: NextRequest): string | undefined {
   return secureCookie ?? devCookie;
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = getSessionCookie(request);
   const isAuthenticated = Boolean(sessionCookie);

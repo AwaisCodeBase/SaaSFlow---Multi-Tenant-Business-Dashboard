@@ -43,31 +43,33 @@ export const PLAN_CONFIG = {
   },
 } as const;
 
-// Navigation items for the dashboard sidebar
-export const NAV_ITEMS = [
+// Navigation sections for the dashboard sidebar
+export const NAV_SECTIONS = [
   {
-    label: "Dashboard",
-    href: "/dashboard",
-    icon: "LayoutDashboard",
-  },
-  {
-    label: "Analytics",
-    href: "/analytics",
-    icon: "BarChart3",
-  },
-  {
-    label: "Customers",
-    href: "/customers",
-    icon: "Users",
+    label: "Main",
+    items: [
+      { label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard" },
+      { label: "Users", href: "/customers", icon: "Users" },
+      { label: "Analytics", href: "/analytics", icon: "BarChart3" },
+    ],
   },
   {
     label: "Billing",
-    href: "/billing",
-    icon: "CreditCard",
+    items: [
+      { label: "Billing", href: "/billing", icon: "CreditCard" },
+      { label: "Subscriptions", href: "/billing/subscriptions", icon: "Receipt" },
+    ],
   },
   {
-    label: "Settings",
-    href: "/settings",
-    icon: "Settings",
+    label: "Account",
+    items: [
+      { label: "Settings", href: "/settings", icon: "Settings" },
+    ],
   },
 ] as const;
+
+// Explicit type so TypeScript can infer the href/label after flatMap
+type NavItem = { readonly label: string; readonly href: string; readonly icon: string };
+
+// Flat list kept for breadcrumb label lookup
+export const NAV_ITEMS: NavItem[] = NAV_SECTIONS.flatMap((s) => [...s.items]);

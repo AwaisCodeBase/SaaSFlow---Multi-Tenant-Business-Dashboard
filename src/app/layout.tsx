@@ -47,12 +47,8 @@ export default function RootLayout({
          * ThemeProvider must wrap everything to prevent flash of wrong theme.
          * suppressHydrationWarning on <html> is required by next-themes.
          */}
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
+        {/* ThemeProvider already applies attribute/defaultTheme/enableSystem internally */}
+        <ThemeProvider>
           {/* QueryProvider must be a Client Component — wrapped separately */}
           <QueryProvider>
             <TooltipProvider delay={300}>
